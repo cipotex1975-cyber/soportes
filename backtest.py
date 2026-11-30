@@ -220,7 +220,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Backtest MTF (4H -> 15M -> 5M)")
     parser.add_argument("--symbols", nargs="+", default=DEFAULT_SYMBOLS, help="Pares a simular")
     parser.add_argument("--capital", type=float, default=1000.0, help="Capital inicial ($)")
-    parser.add_argument("--risk", type=float, default=0.01, help="Riesgo por operación (ej. 0.01 = 1%)")
+    parser.add_argument("--risk", type=float, default=0.01, help="Riesgo por operación (ej. 0.01 = 1%%)")
     args = parser.parse_args()
 
     os.makedirs("results", exist_ok=True)
