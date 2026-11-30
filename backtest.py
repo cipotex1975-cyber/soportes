@@ -14,7 +14,7 @@ DEFAULT_SYMBOLS = ["XAU/USD", "USD/CAD", "USD/JPY"]
 PIVOT_LEN_4H = 5
 ATR_MULT_ZONE = 0.5
 MAX_ZONES = 6
-WICK_RATIO = 2.0
+WICK_RATIO = 2.5
 VALID_WINDOW_5M = 6
 LIMIT_ACTIVATION_WINDOW = 6
 RR_RATIO = 2.0
@@ -30,15 +30,21 @@ def calc_atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
     return tr.rolling(period).mean()
 
 
-def precompute_4h_zones(df4h: pd.DataFrame) -> list[tuple[pd.Timestamp, list[tuple[float, float]], list[tuple[float, float]]]]:
-    """Precalcula zonas 4H sin look-ahead: un pivote en i solo se conoce en i + PIVOT_LEN_4H."""
+def precompute_4h_zones(df4h: pd.DataFrame) -> list[tuple[pd.Timestamp, list[tuple[float, float]], list[tuple[float, float]], float]]:
+    """Precalcula zonas 4H sin look-ahead, invalidando zonas rotas y calculando tendencia (EMA 50)."""
     atr = calc_atr(df4h, 14)
+    ema50 = df4h["close"].ewm(span=50, adjust=False).mean()
     res_zones: list[tuple[float, float]] = []
     sup_zones: list[tuple[float, float]] = []
     snapshots = []
 
     n = PIVOT_LEN_4H
     for idx in range(len(df4h)):
+        c4_close = df4h["close"].iloc[idx]
+        # Invalidar zonas rotas por cierre de vela 4H
+        res_zones = [(b, t) for (b, t) in res_zones if c4_close <= t]
+        sup_zones = [(b, t) for (b, t) in sup_zones if c4_close >= b]
+
         piv_i = idx - n
         if piv_i >= n:
             cur_atr = atr.iloc[piv_i]
@@ -50,7 +56,8 @@ def precompute_4h_zones(df4h: pd.DataFrame) -> list[tuple[pd.Timestamp, list[tup
                 if df4h["low"].iloc[piv_i] == df4h["low"].iloc[piv_i - n : piv_i + n + 1].min():
                     sup_zones.append((df4h["low"].iloc[piv_i] - half_w, df4h["low"].iloc[piv_i] + half_w))
                     sup_zones = sup_zones[-MAX_ZONES:]
-        snapshots.append((df4h["datetime"].iloc[idx], list(res_zones), list(sup_zones)))
+        trend = 1 if c4_close > ema50.iloc[idx] else -1
+        snapshots.append((df4h["datetime"].iloc[idx], list(res_zones), list(sup_zones), trend))
     return snapshots
 
 
@@ -101,7 +108,7 @@ def simulate_symbol(symbol: str) -> tuple[dict, list[dict]]:
         # Avanzar zonas 4H conocidas hasta cur_time
         while z_idx + 1 < len(zones_4h) and zones_4h[z_idx + 1][0] <= cur_time:
             z_idx += 1
-        _, res_zones, sup_zones = zones_4h[z_idx]
+        _, res_zones, sup_zones, trend_4h = zones_4h[z_idx]
 
         # Avanzar velas 15M cerradas hasta cur_time
         while m15_idx + 1 < len(df15m) and df15m["datetime"].iloc[m15_idx + 1] <= cur_time:
@@ -111,11 +118,11 @@ def simulate_symbol(symbol: str) -> tuple[dict, list[dict]]:
                 body15 = max(abs(c15["close"] - c15["open"]), 1e-6)
                 uw = c15["high"] - max(c15["open"], c15["close"])
                 lw = min(c15["open"], c15["close"]) - c15["low"]
-                if price_in_zones(c15["low"], c15["high"], res_zones) and uw >= body15 * WICK_RATIO and (c15["close"] < c15["open"] or uw > lw * 2):
+                if trend_4h == -1 and price_in_zones(c15["low"], c15["high"], res_zones) and uw >= body15 * WICK_RATIO and c15["close"] < c15["open"]:
                     bear_rej_level = c15["high"]
                     bars_bear = 0
                     rej_15m_count += 1
-                if price_in_zones(c15["low"], c15["high"], sup_zones) and lw >= body15 * WICK_RATIO and (c15["close"] > c15["open"] or lw > uw * 2):
+                if trend_4h == 1 and price_in_zones(c15["low"], c15["high"], sup_zones) and lw >= body15 * WICK_RATIO and c15["close"] > c15["open"]:
                     bull_rej_level = c15["low"]
                     bars_bull = 0
                     rej_15m_count += 1
