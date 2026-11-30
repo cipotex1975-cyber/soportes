@@ -13,6 +13,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import requests
+import yfinance as yf
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -23,6 +24,11 @@ TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
 
 SYMBOLS = ["XAU/USD", "USD/CAD", "USD/JPY"]
+YF_SYMBOLS = {
+    "EUR/USD": "EURUSD=X",
+    "GBP/USD": "GBPUSD=X",
+    "EUR/JPY": "EURJPY=X",
+}
 
 # Parámetros de estrategia
 PIVOT_LEN_4H = 5
@@ -175,6 +181,39 @@ def fetch_ohlc(symbol: str, interval: str, outputsize: int = 120) -> Optional[pd
     return df.reset_index(drop=True)
 
 
+def fetch_ohlc_yfinance(yf_ticker: str, interval: str) -> Optional[pd.DataFrame]:
+    """Obtiene velas desde yfinance (0 créditos de TwelveData)."""
+    try:
+        if interval == "4h":
+            raw = yf.download(yf_ticker, period="60d", interval="1h", progress=False, auto_adjust=False)
+        elif interval == "15min":
+            raw = yf.download(yf_ticker, period="5d", interval="15m", progress=False, auto_adjust=False)
+        else:
+            raw = yf.download(yf_ticker, period="5d", interval="5m", progress=False, auto_adjust=False)
+
+        if raw is None or raw.empty:
+            print(f"[ERROR yfinance {yf_ticker} {interval}] Sin datos")
+            return None
+
+        if isinstance(raw.columns, pd.MultiIndex):
+            raw.columns = raw.columns.get_level_values(0)
+
+        df = raw[["Open", "High", "Low", "Close"]].rename(
+            columns={"Open": "open", "High": "high", "Low": "low", "Close": "close"}
+        ).copy()
+
+        if interval == "4h":
+            df = df.resample("4h").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+
+        df = df.reset_index()
+        dt_col = df.columns[0]
+        df["datetime"] = pd.to_datetime(df[dt_col]).dt.tz_localize(None)
+        return df[["datetime", "open", "high", "low", "close"]].reset_index(drop=True)
+    except Exception as exc:
+        print(f"[ERROR yfinance {yf_ticker} {interval}] {exc}")
+        return None
+
+
 def calc_atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
     high_low = df["high"] - df["low"]
     high_close = (df["high"] - df["close"].shift()).abs()
@@ -213,7 +252,10 @@ def price_in_zones(low: float, high: float, zones: list[tuple[float, float]]) ->
     return any(high >= bot and low <= top for bot, top in zones)
 
 
-def analyze_symbol(symbol: str, state: dict) -> None:
+def analyze_symbol(symbol: str, state: dict, yf_ticker: Optional[str] = None) -> None:
+    def _get(interval: str, outputsize: int = 120) -> Optional[pd.DataFrame]:
+        return fetch_ohlc_yfinance(yf_ticker, interval) if yf_ticker else fetch_ohlc(symbol, interval, outputsize)
+
     sym_state = state.setdefault(
         symbol,
         {
@@ -235,20 +277,20 @@ def analyze_symbol(symbol: str, state: dict) -> None:
 
     # Refrescar zonas 4H solo cada 60 minutos
     if time.time() - sym_state["last_4h_fetch"] >= 3600 or not sym_state["res_zones"]:
-        df4h = fetch_ohlc(symbol, "4h", 120)
+        df4h = _get("4h", 120)
         if df4h is not None:
             sym_state["res_zones"], sym_state["sup_zones"], sym_state["trend_4h"] = detect_4h_zones(df4h)
             sym_state["last_4h_fetch"] = time.time()
 
     # Refrescar velas 15M cada 15 minutos (900s) para ahorrar créditos
     if time.time() - sym_state["last_15m_fetch"] >= 900 or sym_state["df15m"] is None:
-        df15m_new = fetch_ohlc(symbol, "15min", 40)
+        df15m_new = _get("15min", 40)
         if df15m_new is not None:
             sym_state["df15m"] = df15m_new
             sym_state["last_15m_fetch"] = time.time()
 
     df15m = sym_state["df15m"]
-    df5m = fetch_ohlc(symbol, "5min", 40)
+    df5m = _get("5min", 40)
     if df15m is None or df5m is None:
         return
 
@@ -364,9 +406,12 @@ def main() -> None:
     while True:
         now_sv = datetime.now(EL_SALVADOR_TZ)
         if args.force or in_session(now_sv):
-            print(f"[{now_sv.strftime('%Y-%m-%d %H:%M:%S')} GMT-6] Analizando {', '.join(SYMBOLS)}...")
+            all_names = SYMBOLS + list(YF_SYMBOLS.keys())
+            print(f"[{now_sv.strftime('%Y-%m-%d %H:%M:%S')} GMT-6] Analizando {', '.join(all_names)}...")
             for sym in SYMBOLS:
                 analyze_symbol(sym, state)
+            for sym, yf_ticker in YF_SYMBOLS.items():
+                analyze_symbol(sym, state, yf_ticker=yf_ticker)
         else:
             print(f"[{now_sv.strftime('%Y-%m-%d %H:%M:%S')} GMT-6] Fuera de horario (06:00-20:00). Esperando...")
 
