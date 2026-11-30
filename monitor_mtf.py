@@ -28,7 +28,7 @@ SYMBOLS = ["XAU/USD", "USD/CAD", "USD/JPY"]
 PIVOT_LEN_4H = 5
 ATR_MULT_ZONE = 0.5
 MAX_ZONES = 6
-WICK_RATIO = 2.0
+WICK_RATIO = 2.5
 VALID_WINDOW_5M = 6
 RR_RATIO = 2.0
 SL_BUFFER_ATR = 0.3
@@ -184,27 +184,30 @@ def calc_atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
     return tr.rolling(period).mean()
 
 
-def detect_4h_zones(df4h: pd.DataFrame) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+def detect_4h_zones(df4h: pd.DataFrame) -> tuple[list[tuple[float, float]], list[tuple[float, float]], int]:
     atr = calc_atr(df4h, 14)
+    ema50 = df4h["close"].ewm(span=50, adjust=False).mean()
     res_zones: list[tuple[float, float]] = []
     sup_zones: list[tuple[float, float]] = []
 
     n = PIVOT_LEN_4H
-    for i in range(n, len(df4h) - n):
-        cur_atr = atr.iloc[i]
-        if np.isnan(cur_atr):
-            continue
-        half_w = cur_atr * ATR_MULT_ZONE * 0.5
+    for i in range(n, len(df4h)):
+        c4_close = df4h["close"].iloc[i]
+        res_zones = [(b, t) for (b, t) in res_zones if c4_close <= t]
+        sup_zones = [(b, t) for (b, t) in sup_zones if c4_close >= b]
 
-        window_high = df4h["high"].iloc[i - n : i + n + 1]
-        if df4h["high"].iloc[i] == window_high.max():
-            res_zones.append((df4h["high"].iloc[i] - half_w, df4h["high"].iloc[i] + half_w))
+        piv_i = i - n
+        if piv_i >= n:
+            cur_atr = atr.iloc[piv_i]
+            if not np.isnan(cur_atr):
+                half_w = cur_atr * ATR_MULT_ZONE * 0.5
+                if df4h["high"].iloc[piv_i] == df4h["high"].iloc[piv_i - n : piv_i + n + 1].max():
+                    res_zones.append((df4h["high"].iloc[piv_i] - half_w, df4h["high"].iloc[piv_i] + half_w))
+                if df4h["low"].iloc[piv_i] == df4h["low"].iloc[piv_i - n : piv_i + n + 1].min():
+                    sup_zones.append((df4h["low"].iloc[piv_i] - half_w, df4h["low"].iloc[piv_i] + half_w))
 
-        window_low = df4h["low"].iloc[i - n : i + n + 1]
-        if df4h["low"].iloc[i] == window_low.min():
-            sup_zones.append((df4h["low"].iloc[i] - half_w, df4h["low"].iloc[i] + half_w))
-
-    return res_zones[-MAX_ZONES:], sup_zones[-MAX_ZONES:]
+    trend_4h = 1 if df4h["close"].iloc[-1] > ema50.iloc[-1] else -1
+    return res_zones[-MAX_ZONES:], sup_zones[-MAX_ZONES:], trend_4h
 
 
 def price_in_zones(low: float, high: float, zones: list[tuple[float, float]]) -> bool:
@@ -226,6 +229,7 @@ def analyze_symbol(symbol: str, state: dict) -> None:
             "df15m": None,
             "res_zones": [],
             "sup_zones": [],
+            "trend_4h": 0,
         },
     )
 
@@ -233,7 +237,7 @@ def analyze_symbol(symbol: str, state: dict) -> None:
     if time.time() - sym_state["last_4h_fetch"] >= 3600 or not sym_state["res_zones"]:
         df4h = fetch_ohlc(symbol, "4h", 120)
         if df4h is not None:
-            sym_state["res_zones"], sym_state["sup_zones"] = detect_4h_zones(df4h)
+            sym_state["res_zones"], sym_state["sup_zones"], sym_state["trend_4h"] = detect_4h_zones(df4h)
             sym_state["last_4h_fetch"] = time.time()
 
     # Refrescar velas 15M cada 15 minutos (900s) para ahorrar créditos
@@ -257,14 +261,16 @@ def analyze_symbol(symbol: str, state: dict) -> None:
     lower_wick = min(c15["open"], c15["close"]) - c15["low"]
 
     bear_rej = (
-        price_in_zones(c15["low"], c15["high"], res_zones)
+        sym_state["trend_4h"] == -1
+        and price_in_zones(c15["low"], c15["high"], res_zones)
         and upper_wick >= body15 * WICK_RATIO
-        and (c15["close"] < c15["open"] or upper_wick > lower_wick * 2)
+        and c15["close"] < c15["open"]
     )
     bull_rej = (
-        price_in_zones(c15["low"], c15["high"], sup_zones)
+        sym_state["trend_4h"] == 1
+        and price_in_zones(c15["low"], c15["high"], sup_zones)
         and lower_wick >= body15 * WICK_RATIO
-        and (c15["close"] > c15["open"] or lower_wick > upper_wick * 2)
+        and c15["close"] > c15["open"]
     )
 
     if sym_state["last_15m_time"] != c15["datetime"]:
