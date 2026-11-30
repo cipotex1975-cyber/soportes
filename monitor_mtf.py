@@ -31,8 +31,9 @@ MAX_ZONES = 6
 WICK_RATIO = 2.5
 VALID_WINDOW_5M = 6
 RR_RATIO = 2.0
-SL_BUFFER_ATR = 0.3
+SL_BUFFER_ATR = 0.8
 LIMIT_RETRACE = 0.40  # Retroceso para Buy/Sell Limit (ej. 0.40 = 40%)
+COOLDOWN_MINUTES = 120
 
 # Zona horaria El Salvador (GMT-6, sin horario de verano)
 EL_SALVADOR_TZ = timezone(timedelta(hours=-6))
@@ -57,9 +58,7 @@ def _rate_limit_guard() -> None:
 def in_session(now_sv: datetime) -> bool:
     if now_sv.weekday() >= 5:  # Sábado (5) y Domingo (6): mercado cerrado
         return False
-    if now_sv.weekday() == 4 and now_sv.hour >= 16:  # Viernes cierra ~4:00 PM GMT-6
-        return False
-    return 6 <= now_sv.hour < 20
+    return 6 <= now_sv.hour < 16
 
 
 def generate_chart(
@@ -230,6 +229,7 @@ def analyze_symbol(symbol: str, state: dict) -> None:
             "res_zones": [],
             "sup_zones": [],
             "trend_4h": 0,
+            "last_signal_time": {"SHORT": 0.0, "LONG": 0.0},
         },
     )
 
@@ -297,32 +297,36 @@ def analyze_symbol(symbol: str, state: dict) -> None:
         if sym_state["bars_bear"] < VALID_WINDOW_5M and sym_state["bear_rej_level"] is not None:
             sym_state["bars_bear"] += 1
             if c5["close"] < c5["open"] and c5["close"] < prev5["low"]:
-                limit_entry = c5["low"] + (c5["high"] - c5["low"]) * LIMIT_RETRACE
-                sl = sym_state["bear_rej_level"] + (atr5 * SL_BUFFER_ATR if not np.isnan(atr5) else 0)
-                risk = max(sl - limit_entry, 1e-5)
-                tp = limit_entry - risk * RR_RATIO
-                sym_state["bars_bear"] = 999
-                chart = generate_chart(df5m, symbol, "Sell Limit 5M", res_zones, sup_zones, entry=limit_entry, sl=sl, tp=tp)
-                send_alert(
-                    f"🔴 SELL LIMIT 5M | {symbol}\n"
-                    f"Sell Limit ({int(LIMIT_RETRACE * 100)}%): {limit_entry:.5f}\nSL: {sl:.5f}\nTP: {tp:.5f}",
-                    chart,
-                )
+                if time.time() - sym_state["last_signal_time"]["SHORT"] >= COOLDOWN_MINUTES * 60:
+                    sym_state["last_signal_time"]["SHORT"] = time.time()
+                    limit_entry = c5["low"] + (c5["high"] - c5["low"]) * LIMIT_RETRACE
+                    sl = sym_state["bear_rej_level"] + (atr5 * SL_BUFFER_ATR if not np.isnan(atr5) else 0)
+                    risk = max(sl - limit_entry, 1e-5)
+                    tp = limit_entry - risk * RR_RATIO
+                    sym_state["bars_bear"] = 999
+                    chart = generate_chart(df5m, symbol, "Sell Limit 5M", res_zones, sup_zones, entry=limit_entry, sl=sl, tp=tp)
+                    send_alert(
+                        f"🔴 SELL LIMIT 5M | {symbol}\n"
+                        f"Sell Limit ({int(LIMIT_RETRACE * 100)}%): {limit_entry:.5f}\nSL: {sl:.5f}\nTP: {tp:.5f}",
+                        chart,
+                    )
 
         if sym_state["bars_bull"] < VALID_WINDOW_5M and sym_state["bull_rej_level"] is not None:
             sym_state["bars_bull"] += 1
             if c5["close"] > c5["open"] and c5["close"] > prev5["high"]:
-                limit_entry = c5["high"] - (c5["high"] - c5["low"]) * LIMIT_RETRACE
-                sl = sym_state["bull_rej_level"] - (atr5 * SL_BUFFER_ATR if not np.isnan(atr5) else 0)
-                risk = max(limit_entry - sl, 1e-5)
-                tp = limit_entry + risk * RR_RATIO
-                sym_state["bars_bull"] = 999
-                chart = generate_chart(df5m, symbol, "Buy Limit 5M", res_zones, sup_zones, entry=limit_entry, sl=sl, tp=tp)
-                send_alert(
-                    f"🟢 BUY LIMIT 5M | {symbol}\n"
-                    f"Buy Limit ({int(LIMIT_RETRACE * 100)}%): {limit_entry:.5f}\nSL: {sl:.5f}\nTP: {tp:.5f}",
-                    chart,
-                )
+                if time.time() - sym_state["last_signal_time"]["LONG"] >= COOLDOWN_MINUTES * 60:
+                    sym_state["last_signal_time"]["LONG"] = time.time()
+                    limit_entry = c5["high"] - (c5["high"] - c5["low"]) * LIMIT_RETRACE
+                    sl = sym_state["bull_rej_level"] - (atr5 * SL_BUFFER_ATR if not np.isnan(atr5) else 0)
+                    risk = max(limit_entry - sl, 1e-5)
+                    tp = limit_entry + risk * RR_RATIO
+                    sym_state["bars_bull"] = 999
+                    chart = generate_chart(df5m, symbol, "Buy Limit 5M", res_zones, sup_zones, entry=limit_entry, sl=sl, tp=tp)
+                    send_alert(
+                        f"🟢 BUY LIMIT 5M | {symbol}\n"
+                        f"Buy Limit ({int(LIMIT_RETRACE * 100)}%): {limit_entry:.5f}\nSL: {sl:.5f}\nTP: {tp:.5f}",
+                        chart,
+                    )
 
 
 def _start_health_server() -> None:
