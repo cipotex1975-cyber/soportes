@@ -18,8 +18,15 @@ WICK_RATIO = 2.5
 VALID_WINDOW_5M = 6
 LIMIT_ACTIVATION_WINDOW = 6
 RR_RATIO = 2.0
-SL_BUFFER_ATR = 0.3
+SL_BUFFER_ATR = 0.8
 LIMIT_RETRACE = 0.40
+COOLDOWN_MINUTES = 120
+
+
+def in_session_sv(dt_sv: pd.Timestamp) -> bool:
+    if dt_sv.weekday() >= 5:
+        return False
+    return 6 <= dt_sv.hour < 16
 
 
 def calc_atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
@@ -98,6 +105,7 @@ def simulate_symbol(symbol: str) -> tuple[dict, list[dict]]:
     bull_rej_level = None
     bars_bear = 999
     bars_bull = 999
+    last_signal_time = {"SHORT": None, "LONG": None}
 
     i = 2
     while i < len(df5m) - 1:
@@ -114,7 +122,7 @@ def simulate_symbol(symbol: str) -> tuple[dict, list[dict]]:
         while m15_idx + 1 < len(df15m) and df15m["datetime"].iloc[m15_idx + 1] <= cur_time:
             m15_idx += 1
             c15 = df15m.iloc[m15_idx]
-            if 6 <= c15["dt_sv"].hour < 20:
+            if in_session_sv(c15["dt_sv"]):
                 body15 = max(abs(c15["close"] - c15["open"]), 1e-6)
                 uw = c15["high"] - max(c15["open"], c15["close"])
                 lw = min(c15["open"], c15["close"]) - c15["low"]
@@ -127,7 +135,7 @@ def simulate_symbol(symbol: str) -> tuple[dict, list[dict]]:
                     bars_bull = 0
                     rej_15m_count += 1
 
-        if not (6 <= c5["dt_sv"].hour < 20):
+        if not in_session_sv(c5["dt_sv"]):
             i += 1
             continue
 
@@ -156,6 +164,11 @@ def simulate_symbol(symbol: str) -> tuple[dict, list[dict]]:
 
         if signal:
             side, entry, sl, tp = signal
+            prev_t = last_signal_time[side]
+            if prev_t is not None and (c5["dt_sv"] - prev_t).total_seconds() < COOLDOWN_MINUTES * 60:
+                i += 1
+                continue
+            last_signal_time[side] = c5["dt_sv"]
             limits_created += 1
             # Buscar activación de orden límite en las siguientes LIMIT_ACTIVATION_WINDOW velas
             activated_at = None
