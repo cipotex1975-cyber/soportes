@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-DEFAULT_SYMBOLS = ["XAU/USD", "USD/CAD", "USD/JPY"]
+DEFAULT_SYMBOLS = ["XAU/USD", "USD/CHF", "USD/JPY", "AUD/USD", "USD/CAD"]
 
 # Parámetros de estrategia (idénticos a monitor_mtf.py)
 PIVOT_LEN_4H = 5
@@ -23,9 +23,11 @@ LIMIT_RETRACE = 0.40
 COOLDOWN_MINUTES = 120
 
 
-def in_session_sv(dt_sv: pd.Timestamp) -> bool:
+def in_session_sv(dt_sv: pd.Timestamp, ignore_hours: bool = False) -> bool:
     if dt_sv.weekday() >= 5:
         return False
+    if ignore_hours:
+        return True
     return 6 <= dt_sv.hour < 16
 
 
@@ -81,7 +83,7 @@ def load_csv(symbol: str, interval: str) -> pd.DataFrame:
     return df.sort_values("datetime").reset_index(drop=True)
 
 
-def simulate_symbol(symbol: str) -> tuple[dict, list[dict]]:
+def simulate_symbol(symbol: str, ignore_hours: bool = False) -> tuple[dict, list[dict]]:
     df4h = load_csv(symbol, "4h")
     df15m = load_csv(symbol, "15min")
     df5m = load_csv(symbol, "5min")
@@ -122,7 +124,7 @@ def simulate_symbol(symbol: str) -> tuple[dict, list[dict]]:
         while m15_idx + 1 < len(df15m) and df15m["datetime"].iloc[m15_idx + 1] <= cur_time:
             m15_idx += 1
             c15 = df15m.iloc[m15_idx]
-            if in_session_sv(c15["dt_sv"]):
+            if in_session_sv(c15["dt_sv"], ignore_hours):
                 body15 = max(abs(c15["close"] - c15["open"]), 1e-6)
                 uw = c15["high"] - max(c15["open"], c15["close"])
                 lw = min(c15["open"], c15["close"]) - c15["low"]
@@ -135,7 +137,7 @@ def simulate_symbol(symbol: str) -> tuple[dict, list[dict]]:
                     bars_bull = 0
                     rej_15m_count += 1
 
-        if not in_session_sv(c5["dt_sv"]):
+        if not in_session_sv(c5["dt_sv"], ignore_hours):
             i += 1
             continue
 
@@ -241,6 +243,7 @@ def main() -> None:
     parser.add_argument("--symbols", nargs="+", default=DEFAULT_SYMBOLS, help="Pares a simular")
     parser.add_argument("--capital", type=float, default=1000.0, help="Capital inicial ($)")
     parser.add_argument("--risk", type=float, default=0.01, help="Riesgo por operación (ej. 0.01 = 1%%)")
+    parser.add_argument("--no-session-filter", action="store_true", help="Permitir operar las 24 horas (excluyendo fines de semana)")
     args = parser.parse_args()
 
     os.makedirs("results", exist_ok=True)
@@ -249,7 +252,7 @@ def main() -> None:
 
     for sym in args.symbols:
         print(f"Simulando {sym}...")
-        info, trades = simulate_symbol(sym)
+        info, trades = simulate_symbol(sym, args.no_session_filter)
         if not info:
             print(f"  [Aviso] Faltan datos CSV para {sym} en data/")
             continue
@@ -294,9 +297,10 @@ def main() -> None:
     plt.close(fig)
 
     # Reporte de texto
+    horario_str = "24 Horas (Lunes a Viernes)" if args.no_session_filter else "Sesión 6:00 a 16:00 GMT-6"
     lines = [
         "=== REPORTE DE BACKTEST MTF (4H -> 15M -> 5M) ===",
-        f"Capital Inicial: ${args.capital:,.2f} | Riesgo/Op: {args.risk*100:.1f}% | LIMIT_RETRACE: {LIMIT_RETRACE*100:.0f}% | RR: 1:{RR_RATIO}",
+        f"Capital Inicial: ${args.capital:,.2f} | Riesgo/Op: {args.risk*100:.1f}% | LIMIT_RETRACE: {LIMIT_RETRACE*100:.0f}% | RR: 1:{RR_RATIO} | Horario: {horario_str}",
         "",
         "--- RESULTADOS POR PAR ---",
     ]
