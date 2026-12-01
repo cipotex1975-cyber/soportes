@@ -62,3 +62,15 @@ Al finalizar, el simulador crea la carpeta `results/` con 3 archivos:
 | **`results/reporte_backtest.txt`** | Resumen por cada par (fechas testeadas, cantidad de velas, rechazos `15M`, órdenes límite creadas/activadas, Win Rate, retorno en `R`) y resumen global (Profit Factor, Capital Final, Max Drawdown). |
 | **`results/trades.csv`** | Lista detallada de cada operación simulada (par, dirección `LONG`/`SHORT`, fecha de entrada/salida, precios `entry`, `sl`, `tp` y resultado en `R`). |
 | **`results/equity_curve.png`** | Gráfico de la curva de evolución de tu capital desde `$1,000` a lo largo de todo el periodo simulado. |
+
+---
+
+## Paso 4: Probar la Variante de Estructura (`backtest_smc.py`)
+
+Si quieres comparar la estrategia actual contra la variante con **estructura formal (`HH/HL` y `LH/LL` en 4H + `CHoCH` en 5M)** usando los mismos CSV de `data/`:
+
+```powershell
+python backtest_smc.py --symbols XAU/USD USD/CAD USD/JPY EUR/USD GBP/USD GBP/JPY
+```
+
+Sus resultados se guardan aparte en **`results_smc/`** (`reporte_smc.txt`, `trades_smc.csv` y `equity_curve_smc.png`) sin sobrescribir `results/`.
