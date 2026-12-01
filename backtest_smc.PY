@@ -37,8 +37,9 @@ def calc_atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
 
 
 def precompute_4h_structure(df4h: pd.DataFrame) -> list[tuple[pd.Timestamp, list[tuple[float, float]], list[tuple[float, float]], int]]:
-    """Precalcula zonas 4H y estructura formal (HH/HL vs LH/LL) sin look-ahead."""
+    """Precalcula zonas 4H y estructura formal (HH/HL vs LH/LL) alineada con EMA 50."""
     atr = calc_atr(df4h, 14)
+    ema50 = df4h["close"].ewm(span=50, adjust=False).mean()
     res_zones: list[tuple[float, float]] = []
     sup_zones: list[tuple[float, float]] = []
     swing_highs: list[float] = []
@@ -73,9 +74,9 @@ def precompute_4h_structure(df4h: pd.DataFrame) -> list[tuple[pd.Timestamp, list
             hl = swing_lows[-1] > swing_lows[-2]
             lh = swing_highs[-1] < swing_highs[-2]
             ll = swing_lows[-1] < swing_lows[-2]
-            if hh and hl:
+            if hh and hl and c4_close > ema50.iloc[idx]:
                 trend = 1
-            elif lh and ll:
+            elif lh and ll and c4_close < ema50.iloc[idx]:
                 trend = -1
 
         snapshots.append((df4h["datetime"].iloc[idx], list(res_zones), list(sup_zones), trend))
