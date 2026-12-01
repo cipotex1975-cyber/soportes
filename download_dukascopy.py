@@ -6,9 +6,9 @@ import dukascopy_python
 import pandas as pd
 
 INTERVAL_MAP = {
-    "4h": dukascopy_python.INTERVAL_HOUR_4,
-    "15min": dukascopy_python.INTERVAL_MIN_15,
-    "5min": dukascopy_python.INTERVAL_MIN_5,
+    "4h": "4HOUR",
+    "15min": "15MIN",
+    "5min": "5MIN",
 }
 
 
@@ -19,7 +19,7 @@ def download_dukascopy(symbol: str, interval_name: str, years: float) -> pd.Data
     df = dukascopy_python.fetch(
         symbol,
         INTERVAL_MAP[interval_name],
-        dukascopy_python.OFFER_SIDE_BID,
+        "BID",
         start,
         end,
     )
