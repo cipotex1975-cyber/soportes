@@ -25,9 +25,8 @@ DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
 
 SYMBOLS = ["XAU/USD", "USD/CAD", "USD/JPY"]
 YF_SYMBOLS = {
-    "EUR/USD": "EURUSD=X",
-    "GBP/USD": "GBPUSD=X",
-    "EUR/JPY": "EURJPY=X",
+    "USD/CHF": "USDCHF=X",
+    "AUD/USD": "AUDUSD=X",
 }
 
 # Parámetros de estrategia
@@ -413,7 +412,7 @@ def main() -> None:
             for sym, yf_ticker in YF_SYMBOLS.items():
                 analyze_symbol(sym, state, yf_ticker=yf_ticker)
         else:
-            print(f"[{now_sv.strftime('%Y-%m-%d %H:%M:%S')} GMT-6] Fuera de horario (06:00-20:00). Esperando...")
+            print(f"[{now_sv.strftime('%Y-%m-%d %H:%M:%S')} GMT-6] Fuera de horario (06:00-16:00). Esperando...")
 
         if args.once:
             break
