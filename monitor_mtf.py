@@ -29,6 +29,9 @@ YF_SYMBOLS = {
     "AUD/USD": "AUDUSD=X",
 }
 
+ACCOUNT_BALANCE = float(os.getenv("ACCOUNT_BALANCE", "1000.0"))
+RISK_PCT = float(os.getenv("RISK_PCT", "0.01"))
+
 # Parámetros de estrategia
 PIVOT_LEN_4H = 5
 ATR_MULT_ZONE = 0.5
@@ -44,6 +47,62 @@ COOLDOWN_MINUTES = 120
 EL_SALVADOR_TZ = timezone(timedelta(hours=-6))
 
 _req_timestamps: list[float] = []
+
+
+def format_trade_alert(action: str, symbol: str, entry: float, sl: float, tp: float) -> str:
+    """Calcula pips/distancia, lotaje sugerido para el riesgo configurado y genera el texto."""
+    risk_usd = ACCOUNT_BALANCE * RISK_PCT
+    sl_dist = abs(entry - sl)
+    tp_dist = abs(tp - entry)
+
+    if "XAU" in symbol or "XAG" in symbol:
+        contract_size = 100.0
+        pip_label_sl = f"${sl_dist:.2f}"
+        pip_label_tp = f"${tp_dist:.2f}"
+        pip_value_lot = sl_dist * contract_size
+        lot = risk_usd / pip_value_lot if pip_value_lot > 0 else 0.01
+        lot = max(round(lot, 2), 0.01)
+        actual_risk = lot * sl_dist * contract_size
+        actual_reward = lot * tp_dist * contract_size
+        price_fmt = f"{entry:.2f}"
+        sl_fmt = f"{sl:.2f}"
+        tp_fmt = f"{tp:.2f}"
+    elif "JPY" in symbol:
+        pips_sl = sl_dist / 0.01
+        pips_tp = tp_dist / 0.01
+        pip_label_sl = f"{pips_sl:.1f} pips"
+        pip_label_tp = f"{pips_tp:.1f} pips"
+        pip_val_usd = (1000.0 / entry) if entry > 0 else 6.67
+        lot = risk_usd / (pips_sl * pip_val_usd) if pips_sl > 0 else 0.01
+        lot = max(round(lot, 2), 0.01)
+        actual_risk = pips_sl * pip_val_usd * lot
+        actual_reward = pips_tp * pip_val_usd * lot
+        price_fmt = f"{entry:.3f}"
+        sl_fmt = f"{sl:.3f}"
+        tp_fmt = f"{tp:.3f}"
+    else:
+        pips_sl = sl_dist / 0.0001
+        pips_tp = tp_dist / 0.0001
+        pip_label_sl = f"{pips_sl:.1f} pips"
+        pip_label_tp = f"{pips_tp:.1f} pips"
+        pip_val_usd = 10.0 if symbol.endswith("/USD") else ((10.0 / entry) if entry > 0 else 10.0)
+        lot = risk_usd / (pips_sl * pip_val_usd) if pips_sl > 0 else 0.01
+        lot = max(round(lot, 2), 0.01)
+        actual_risk = pips_sl * pip_val_usd * lot
+        actual_reward = pips_tp * pip_val_usd * lot
+        price_fmt = f"{entry:.5f}"
+        sl_fmt = f"{sl:.5f}"
+        tp_fmt = f"{tp:.5f}"
+
+    icon = "🟢" if "BUY" in action else "🔴"
+    return (
+        f"{icon} {action} 5M | {symbol}\n\n"
+        f"🎯 Entrada ({int(LIMIT_RETRACE * 100)}%): {price_fmt}\n"
+        f"🛑 Stop Loss: {sl_fmt} ({pip_label_sl})\n"
+        f"🏆 Take Profit: {tp_fmt} (+{pip_label_tp} | RR 1:{RR_RATIO:.1f})\n\n"
+        f"💼 Lote sugerido ({RISK_PCT * 100:.0f}% en ${ACCOUNT_BALANCE:,.0f}): {lot:.2f} lotes\n"
+        f"💵 Riesgo: -${actual_risk:.2f} | Beneficio: +${actual_reward:.2f}"
+    )
 
 
 def _rate_limit_guard() -> None:
@@ -346,11 +405,8 @@ def analyze_symbol(symbol: str, state: dict, yf_ticker: Optional[str] = None) ->
                     tp = limit_entry - risk * RR_RATIO
                     sym_state["bars_bear"] = 999
                     chart = generate_chart(df5m, symbol, "Sell Limit 5M", res_zones, sup_zones, entry=limit_entry, sl=sl, tp=tp)
-                    send_alert(
-                        f"🔴 SELL LIMIT 5M | {symbol}\n"
-                        f"Sell Limit ({int(LIMIT_RETRACE * 100)}%): {limit_entry:.5f}\nSL: {sl:.5f}\nTP: {tp:.5f}",
-                        chart,
-                    )
+                    msg = format_trade_alert("SELL LIMIT", symbol, limit_entry, sl, tp)
+                    send_alert(msg, chart)
 
         if sym_state["bars_bull"] < VALID_WINDOW_5M and sym_state["bull_rej_level"] is not None:
             sym_state["bars_bull"] += 1
@@ -363,11 +419,8 @@ def analyze_symbol(symbol: str, state: dict, yf_ticker: Optional[str] = None) ->
                     tp = limit_entry + risk * RR_RATIO
                     sym_state["bars_bull"] = 999
                     chart = generate_chart(df5m, symbol, "Buy Limit 5M", res_zones, sup_zones, entry=limit_entry, sl=sl, tp=tp)
-                    send_alert(
-                        f"🟢 BUY LIMIT 5M | {symbol}\n"
-                        f"Buy Limit ({int(LIMIT_RETRACE * 100)}%): {limit_entry:.5f}\nSL: {sl:.5f}\nTP: {tp:.5f}",
-                        chart,
-                    )
+                    msg = format_trade_alert("BUY LIMIT", symbol, limit_entry, sl, tp)
+                    send_alert(msg, chart)
 
 
 def _start_health_server() -> None:
