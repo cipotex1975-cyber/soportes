@@ -3,26 +3,30 @@ import os
 from datetime import datetime, timedelta, timezone
 
 import dukascopy_python
+from dukascopy_python import OfferSide, TimeUnit
 import pandas as pd
 
 INTERVAL_MAP = {
-    "4h": "4HOUR",
-    "15min": "15MIN",
-    "5min": "5MIN",
+    "4h": (4, TimeUnit.HOUR),
+    "15min": (15, TimeUnit.MINUTE),
+    "5min": (5, TimeUnit.MINUTE),
 }
 
 
 def download_dukascopy(symbol: str, interval_name: str, years: float) -> pd.DataFrame:
     end = datetime.now(timezone.utc)
     start = end - timedelta(days=int(years * 365))
+    interval_val, time_unit = INTERVAL_MAP[interval_name]
 
-    df = dukascopy_python.fetch(
+    candles = dukascopy_python.fetch_candles(
         symbol,
-        INTERVAL_MAP[interval_name],
-        "BID",
+        interval_val,
+        time_unit,
+        OfferSide.BID,
         start,
         end,
     )
+    df = dukascopy_python.to_dataframe(candles)
     if df is None or df.empty:
         return pd.DataFrame()
 
