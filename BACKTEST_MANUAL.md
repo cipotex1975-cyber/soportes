@@ -62,7 +62,8 @@ Una vez descargados los CSV en `data/`, ejecuta `backtest.py` (no consume crédi
    ```powershell
    python backtest.py --symbols XAU/USD EUR/USD
    ```
-
+3. **Simular solo pares específicos SIN RESTRICCION DE HORARIO (24 HRS):**   
+python backtest.py --symbols XAU/USD USD/CHF USD/JPY AUD/USD USD/CAD --no-session-filter
 ---
 
 ## Paso 3: Revisar los Resultados (`results/`)
