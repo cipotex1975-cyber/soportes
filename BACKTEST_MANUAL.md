@@ -28,6 +28,18 @@ El script `download_data.py` descarga velas de `4h`, `15min` y `5min` desde Twel
    python download_data.py --years 1 --symbols XAU/USD USD/CAD EUR/USD GBP/USD
    ```
 
+### Opción B: Descargar varios años gratis con Dukascopy (`download_dukascopy.py`)
+Si quieres descargar **2, 3 o más años** sin gastar créditos de TwelveData ni usar API key:
+
+1. Instala la librería (solo en tu PC/Codespace):
+   ```powershell
+   pip install dukascopy-python
+   ```
+2. Descarga los datos en `data/*.csv`:
+   ```powershell
+   python download_dukascopy.py --years 3 --symbols XAU/USD EUR/USD USD/CAD USD/JPY GBP/JPY
+   ```
+
 ---
 
 ## Paso 2: Ejecutar el Backtest (`backtest.py`)
