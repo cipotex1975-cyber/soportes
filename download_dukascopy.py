@@ -3,26 +3,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 import dukascopy_python
-from dukascopy_python.instruments import (
-    INSTRUMENT_FX_MAJORS_EUR_USD,
-    INSTRUMENT_FX_MAJORS_GBP_USD,
-    INSTRUMENT_FX_MAJORS_USD_CAD,
-    INSTRUMENT_FX_MAJORS_USD_JPY,
-    INSTRUMENT_FX_CROSSES_EUR_JPY,
-    INSTRUMENT_FX_CROSSES_GBP_JPY,
-    INSTRUMENT_FX_METALS_XAU_USD,
-)
 import pandas as pd
-
-INSTRUMENT_MAP = {
-    "XAU/USD": INSTRUMENT_FX_METALS_XAU_USD,
-    "USD/CAD": INSTRUMENT_FX_MAJORS_USD_CAD,
-    "USD/JPY": INSTRUMENT_FX_MAJORS_USD_JPY,
-    "EUR/USD": INSTRUMENT_FX_MAJORS_EUR_USD,
-    "GBP/USD": INSTRUMENT_FX_MAJORS_GBP_USD,
-    "EUR/JPY": INSTRUMENT_FX_CROSSES_EUR_JPY,
-    "GBP/JPY": INSTRUMENT_FX_CROSSES_GBP_JPY,
-}
 
 INTERVAL_MAP = {
     "4h": dukascopy_python.INTERVAL_HOUR_4,
@@ -32,16 +13,11 @@ INTERVAL_MAP = {
 
 
 def download_dukascopy(symbol: str, interval_name: str, years: float) -> pd.DataFrame:
-    instrument = INSTRUMENT_MAP.get(symbol)
-    if not instrument:
-        print(f"  [Aviso] Símbolo {symbol} no mapeado en INSTRUMENT_MAP.")
-        return pd.DataFrame()
-
     end = datetime.now(timezone.utc)
     start = end - timedelta(days=int(years * 365))
 
     df = dukascopy_python.fetch(
-        instrument,
+        symbol,
         INTERVAL_MAP[interval_name],
         dukascopy_python.OFFER_SIDE_BID,
         start,
