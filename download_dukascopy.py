@@ -18,21 +18,23 @@ def download_dukascopy(symbol: str, interval_name: str, years: float) -> pd.Data
     start = end - timedelta(days=int(years * 365))
     interval_val, time_unit = INTERVAL_MAP[interval_name]
 
+    code = symbol.replace("/", "-")
+
     candles = dukascopy_python.fetch_candles(
-        symbol,
-        interval_val,
-        time_unit,
-        OfferSide.BID,
-        start,
-        end,
+        instrument=code,
+        interval=interval_val,
+        time_unit=time_unit,
+        offer_side=OfferSide.BID,
+        start=start,
+        end=end,
     )
     df = dukascopy_python.to_dataframe(candles)
     if df is None or df.empty:
         return pd.DataFrame()
 
     df = df.reset_index()
-    dt_col = df.columns[0]
-    df["datetime"] = pd.to_datetime(df[dt_col]).dt.tz_localize(None)
+    ts_col = "timestamp" if "timestamp" in df.columns else df.columns[0]
+    df["datetime"] = pd.to_datetime(df[ts_col]).dt.tz_convert(None)
     return df[["datetime", "open", "high", "low", "close"]].sort_values("datetime").reset_index(drop=True)
 
 
